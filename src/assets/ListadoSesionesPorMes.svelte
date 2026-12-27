@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from "svelte";
-  import { querySnapshotPacientes } from "../modulos/moduloConsultasBBDD";
+  import { calculateGroupSubtotals } from "../modulos/moduloCalculosSesiones";
   import SelectMeses from "./SelectMeses.svelte";
   export let mesSeleccionado;
   export let vistaCalculos;
@@ -101,60 +101,32 @@
   }
 
   let orden = "diaSesion";
-  let indice = 0;
-
   // Ordenar el array de objetos por nombre
   function ordenaPorApellido() {
-    arrayParaLaVista.sort(compararPorApellido);
-    arrayParaLaVista = arrayParaLaVista;
+    arrayParaLaVista = [...arrayParaLaVista].sort(compararPorApellido);
     orden = "apellido";
   }
 
   function ordenaPorPlan() {
-    arrayParaLaVista.sort(compararPorPlan);
-    arrayParaLaVista = arrayParaLaVista;
+    arrayParaLaVista = [...arrayParaLaVista].sort(compararPorPlan);
     orden = "plan";
   }
 
   function ordenaPorDiaSesion() {
-    arrayParaLaVista.sort(compararPorDiaSesion);
-    arrayParaLaVista = arrayParaLaVista;
+    arrayParaLaVista = [...arrayParaLaVista].sort(compararPorDiaSesion);
     orden = "diaSesion";
   }
 
-  // function calcularSubtotales(orden) {
-  //   const subArraySubTotales = arrayParaLaVista.filter(
-  //     (sesion) => sesion[orden] === arrayParaLaVista[indice][orden]
-  //   );
-  // }
-
-  function calcularSubtotales(orden, i) {
-    const subArraySubTotales = arrayParaLaVista.filter(
-      (sesion) => sesion[orden] === arrayParaLaVista[i - 1][orden]
-    );
-    console.log(subArraySubTotales);
-
-    // Calcula el subtotal de la suma de valorPago
-    const subtotalPagos = subArraySubTotales.reduce(
-      (total, sesion) => total + sesion.valorPago,
-      0
-    );
-
-    // Calcula el subtotal de la suma de valorSesion
-    const subtotalValorSesion = subArraySubTotales.reduce(
-      (total, sesion) => total + sesion.valorSesion,
-      0
-    );
-
-    const cantSesiones = subArraySubTotales.length;
-
-    return { subtotalPagos, subtotalValorSesion, cantSesiones };
-  }
+  const calcularSubtotales = (key, value) =>
+    calculateGroupSubtotals(arrayParaLaVista, key, value);
 </script>
 
 <SelectMeses on:cambioMes={(e) => handleCambioMes(e.detail)} />
 <div class="listadoSesionesPorMes">
-  {#if vistaCalculos && arrayParaLaVista.length > 0}
+  {#if vistaCalculos}
+    {#if arrayParaLaVista.length === 0}
+      <p>No hay registros para este mes.</p>
+    {:else}
     <button on:click={() => (vistaCalculos = !vistaCalculos)}>Cerrar</button>
     <button on:click={ordenaPorApellido}>ordena por nombre</button>
     <button on:click={ordenaPorPlan}>ordena por OS</button>
@@ -172,31 +144,30 @@
 
         <tbody>
           {#each arrayParaLaVista as item, indice}
-            {#if (indice > 1 && arrayParaLaVista[indice - 1][orden] != item[orden]) || indice === arrayParaLaVista.length}
+            {#if indice === arrayParaLaVista.length - 1 || arrayParaLaVista[indice + 1][orden] !== item[orden]}
+              {@const subtotales = calcularSubtotales(orden, item[orden])}
               <tr class="subtotalRow">
                 <td /><td /><td
                   >{`cant sesiones: ${
-                    calcularSubtotales(orden, indice).cantSesiones
+                    subtotales.count
                   }`}</td
                 ><td>subtotales</td><td
-                  >{calcularSubtotales(orden, indice).subtotalPagos}</td
-                ><td>{calcularSubtotales(orden, indice).subtotalValorSesion}</td
+                  >{subtotales.payments}</td
+                ><td>{subtotales.sessionValues}</td
                 >
               </tr>
             {/if}
 
-            {#if indice < arrayParaLaVista.length && item.nombre != "ultimo"}
-              <tr>
-                <td>{indice + 1}</td>
-                <td class="dia"
-                  >{`${formatear(item.diaSesion.slice(8, 10), 2, false)}`}</td
-                >
-                <td class="nombre">{`${item.apellido}, ${item.nombre}`}</td>
-                <td class="plan">{item.plan.slice(0, 4)}</td>
-                <td>{item.valorPago}</td>
-                <td>{item.valorSesion}</td>
-              </tr>
-            {/if}
+            <tr>
+              <td>{indice + 1}</td>
+              <td class="dia"
+                >{`${formatear(item.diaSesion.slice(8, 10), 2, false)}`}</td
+              >
+              <td class="nombre">{`${item.apellido}, ${item.nombre}`}</td>
+              <td class="plan">{item.plan.slice(0, 4)}</td>
+              <td>{item.valorPago}</td>
+              <td>{item.valorSesion}</td>
+            </tr>
           {/each}
         </tbody>
       </table>
@@ -229,6 +200,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   {/if}
 </div>
 

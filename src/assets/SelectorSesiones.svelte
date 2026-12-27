@@ -9,10 +9,18 @@ Lo que hay que traer:
 */
   import { createEventDispatcher } from "svelte";
   import { idPacienteSeleccionado } from "../store";
+  import { getSessionsForPatientAndMonth } from "../modulos/moduloSeleccion";
   export let mesSeleccionado;
   export let sesiones;
+  export let selectedSessionId;
   const dispatch = createEventDispatcher();
-  let selectedSessionId;
+  let sesionesDelPaciente = [];
+
+  $: sesionesDelPaciente = getSessionsForPatientAndMonth(
+    sesiones,
+    $idPacienteSeleccionado,
+    mesSeleccionado
+  );
 
   const handle_onChange_select_sesiones = (e) => {
     console.log(selectedSessionId, e.target.value);
@@ -22,26 +30,24 @@ Lo que hay que traer:
 
 <div class="selectorSesiones">
   <ul class="sinPunto">
-    {#each sesiones as sesion}
-      {#if Object.values(sesion).includes($idPacienteSeleccionado) && parseInt(sesion.diaSesion.slice(5, 7)) == mesSeleccionado}
-        <li>
-          <input
-            type="radio"
-            id={sesion.id}
-            on:change={handle_onChange_select_sesiones}
-            bind:group={selectedSessionId}
-            name="sesiones"
-            value={sesion.id}
-          />
-          <label for={sesion.id}
-            >{`${sesion.diaSesion.slice(8, 10)} -sesion: $${
-              sesion.valorSesion
-            }-pago: ${sesion.fechaPago.slice(5, 10)} $${
-              sesion.valorPago
-            }`}</label
-          >
-        </li>
-      {/if}
+    {#each sesionesDelPaciente as sesion}
+      <li>
+        <input
+          type="radio"
+          id={sesion.id}
+          on:change={handle_onChange_select_sesiones}
+          bind:group={selectedSessionId}
+          name="sesiones"
+          value={sesion.id}
+        />
+        <label for={sesion.id}
+          >{`${sesion.diaSesion.slice(8, 10)} -sesion: $${
+            sesion.valorSesion
+          }-pago: ${sesion.fechaPago.slice(5, 10)} $${
+            sesion.valorPago
+          }`}</label
+        >
+      </li>
     {/each}
   </ul>
 </div>

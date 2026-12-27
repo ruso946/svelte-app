@@ -2,14 +2,18 @@
   import { createEventDispatcher } from "svelte";
   export let pacientesFiltrada;
   export let planSelect; // estado que tambien va a pasarse en el evento cambioSelectPaciente
-  let i = 0; // indice que se entrega con el evento cambioSelectPaciente
-  let pacienteId; // id del paciente seleccionado que se entrega con el evento cambioSelectPaciente
+  export let selectedPatientId;
   const dispatch = createEventDispatcher();
 
   const handleSelect = (event) => {
-    const indiceSelectPaciente = event.target.value;
-    planSelect = pacientesFiltrada[indiceSelectPaciente].plan;
-    pacienteId = pacientesFiltrada[indiceSelectPaciente].id;
+    const pacienteId = event.currentTarget.value;
+    const indiceSelectPaciente = pacientesFiltrada.findIndex(
+      (patient) => patient.id === pacienteId
+    );
+    const paciente = pacientesFiltrada[indiceSelectPaciente];
+    if (!paciente) return;
+
+    planSelect = paciente.plan;
     dispatch("cambioSelectPaciente", [
       indiceSelectPaciente,
       planSelect,
@@ -19,39 +23,10 @@
     console.log(
       `dispatch cambioSelectPaciente, idPaciente ${pacienteId} valorindiceSelectPaciente: 
       ${indiceSelectPaciente}, planSelect ${
-        planSelect.plan ? planSelect.plan : "particular"
+        planSelect?.plan ? planSelect.plan : "particular"
       }`
     );
-    /*con este evento cambioSelectPaciente que se dispara al cambiar de eleccion de paciente
-     en el select de pacientes se entrega el valor de ese select, y tambien el id de paciente
-     y el plan correspondiente
-    */
   };
-
-  const handleListaPacientes = (e) => {   
-    console.log(e) ;
-    const pacienteObj = e.target.value;
-    console.log(pacienteObj);
-    const indiceSelectPaciente = e.target.value.indice;
-    console.log(indiceSelectPaciente);
-    pacienteId = e.target.value.paciente.id;
-    planSelect = e.target.value.paciente.plan;    
-    dispatch("cambioSelectPaciente", [
-      indiceSelectPaciente,
-      planSelect,
-      pacienteId,
-    ]);
-    console.log(
-      `dispatch cambioSelectPaciente, idPaciente ${pacienteId} valorindiceSelectPaciente: 
-      ${indiceSelectPaciente}, planSelect ${
-        planSelect.plan ? planSelect.plan : "particular"
-      }`
-    );
-    /*con este evento cambioSelectPaciente que se dispara al cambiar de eleccion de paciente
-     en el select de pacientes se entrega el valor de ese select, y tambien el id de paciente
-     y el plan correspondiente
-    */
-  }
 </script>
 
 {#if pacientesFiltrada.length > 0}  
@@ -60,14 +35,16 @@
       {#each pacientesFiltrada as person, j}
         <li>
           <input 
-            bind:group={i}
+            bind:group={selectedPatientId}
             on:change={handleSelect}
-            type="radio" id={person.id} name="pacientes" value={j} />
+            type="radio" id={person.id} name="pacientes" value={person.id} />
           <label for={person.id}
-            >{`${person.apellido}, ${person.nombre}`.slice(0,20).padEnd(21, " ")+`${
+            >{`${person.apellido ?? ""}, ${person.nombre ?? ""}`.slice(0,20).padEnd(21, " ")+`${
               person.plan == "particular"
                 ? ""
-                : person.nroSocio + "   plan " + person.plan.plan
+                  : person.plan && typeof person.plan === "object"
+                    ? person.nroSocio + "   plan " + person.plan.plan
+                    : ""
             }`}
           </label>
         </li>

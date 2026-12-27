@@ -28,7 +28,10 @@ export let devuelveFechaActual = (mesSeleccionado) => {
   
   // Crea las fechas de inicio y fin del mes actual o seleccionado
   let fechaInicioMes = `${anioActualFormateado}-${mesActualFormateado}-01`;
-  let fechaFinMes = `${anioActualFormateado}-${mesActualFormateado}-31`;
+  let ultimoDiaMes = new Date(anioActual, mesActual, 0).getDate();
+  let fechaFinMes = `${anioActualFormateado}-${mesActualFormateado}-${ultimoDiaMes
+    .toString()
+    .padStart(2, "0")}`;
   //crea el objeto que va a pasar con las cadenas creadas
   const objetoFecha = {fechaActual: fechaActualString, fechaInicio: fechaInicioMes, fechaFin: fechaFinMes}
 
