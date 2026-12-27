@@ -34,14 +34,30 @@
   } from "./store";
   import VisualizarRegistros from "./assets/VisualizarRegistros.svelte";
   import SelectorSesiones from "./assets/SelectorSesiones.svelte";
+  import {
+    getLatestSessionValueForPatient,
+    getSessionsForPatientAndMonth,
+  } from "./modulos/moduloSeleccion";
+  import {
+    calculatePatientDebt,
+    sumPatientPaymentsForMonth,
+  } from "./modulos/moduloCalculosSesiones";
+  import { validateSession } from "./modulos/moduloValidacion";
 
   let vistaCalculos = false;
   let arrayParaLaVista = []; //si no agrego esta definicion de array vacío, entonces no funciona de una el boton del componente ListadoSesionesPorMes porque no toma arrayParaLaVista como un array.
   let varSumaValorPagoPorPaciente; // variable para reflejar la suma por paciente por mes. Se pasa como prop a VisualizarRegistros
-  let totalAdeudado = 0;
+  let listadoRequestId = 0;
 
   //obtiene la fecha actual
   const fechaActual = new Date();
+  const fechaInputLocal = () => {
+    const hoy = new Date();
+    return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(hoy.getDate()).padStart(2, "0")}`;
+  };
 
   // Obtiene el mes y año actual
   let mesActual = fechaActual.getMonth() + 1; // Los meses en JavaScript van de 0 a 11, por lo que se suma 1
@@ -52,7 +68,52 @@
 
   let selectedSessionId;
   let selectedSession;
-  let totalPagos = 0;
+  let patientIdForSelectedSession;
+  let monthForSelectedSession;
+  let addingSession = false;
+  let sesionesDelPaciente = [];
+  let pacienteSeleccionadoActual;
+  let resumenDeuda;
+
+  $: if (
+    patientIdForSelectedSession !== $idPacienteSeleccionado ||
+    monthForSelectedSession !== mesSeleccionado
+  ) {
+    patientIdForSelectedSession = $idPacienteSeleccionado;
+    monthForSelectedSession = mesSeleccionado;
+    selectedSessionId = undefined;
+    const defaultSessionValue = getLatestSessionValueForPatient(
+      sesiones,
+      $idPacienteSeleccionado
+    );
+    valorPago = defaultSessionValue;
+    valorSesion = defaultSessionValue;
+    diaSesion = fechaInputLocal();
+    fechaPago = diaSesion;
+  }
+
+  $: if (!selectedSessionId && !addingSession) {
+    const defaultSessionValue = getLatestSessionValueForPatient(
+      sesiones,
+      $idPacienteSeleccionado
+    );
+    valorPago = defaultSessionValue;
+    valorSesion = defaultSessionValue;
+  }
+
+  $: pacienteSeleccionadoActual = pacientes.find(
+    (patient) => patient.id === $idPacienteSeleccionado
+  );
+  $: resumenDeuda = calculatePatientDebt(
+    sesiones,
+    $idPacienteSeleccionado
+  );
+
+  $: sesionesDelPaciente = getSessionsForPatientAndMonth(
+    sesiones,
+    $idPacienteSeleccionado,
+    mesSeleccionado
+  );
 
   $: console.log(
     "luego de las subscripciones a pacientes, planes y sesiones: sesiones>",
@@ -64,8 +125,8 @@
   );
 
   $: {
-    selectedSession = sesiones.find(
-      (sesion) => sesion.id === selectedSessionId //está tomando la sesion seleccionada como objeto a partir de la id de sesion seleccionada en el select
+    selectedSession = sesionesDelPaciente.find(
+      (sesion) => sesion.id === selectedSessionId
     );
     console.log(selectedSession ? selectedSession : "sin seleccion de sesion");
   }
@@ -96,44 +157,54 @@ Funciones del formulario:
  -handle_onchange_select_sesiones
 */
   const handle_onChange_select_sesiones = (e) => {
-    console.log(e);
-    selectedSessionId = e.detail; // está tomando el valor del select al cambiar, que es el Id de sesion seleccionado
-    console.log(sesiones);
-    selectedSession = sesiones.find(
-      (sesion) => sesion.id === selectedSessionId //está tomando la sesion seleccionada como objeto a partir de la id de sesion seleccionada en el select
+    selectedSessionId = e.detail;
+    selectedSession = sesionesDelPaciente.find(
+      (sesion) => sesion.id === selectedSessionId
     );
-    console.log("selectedSession", selectedSession); // es un objeto
+    if (!selectedSession) return;
     valorPago = selectedSession.valorPago;
-    console.log(`planSeleccionado: ${planSeleccionado}`);
-    if (
-      typeof planSeleccionado.plan === "undefined" ||
-      planSeleccionado.plan == "particular" ||
-      !planSeleccionado
-    ) {
-      valorSesion = selectedSession.valorSesion;
-      console.log("particular", valorSesion);
-    } else {
-      //valorSesion = planSeleccionado.valorCoseguro + planSeleccionado.valorOs;
-      var planActual = planes.find((plan) => plan.plan == planSeleccionado);
-      console.log(planActual);
-      console.log("OS", valorSesion);
-    }
-
+    valorSesion = selectedSession.valorSesion;
     fechaPago = selectedSession.fechaPago;
     diaSesion = selectedSession.diaSesion;
   };
 
+  const sessionFormData = () => ({
+    valorPago,
+    valorSesion,
+    diaSesion,
+    fechaPago,
+  });
+
+  const showSessionValidationErrors = (errors) => {
+    Toastify({
+      text: errors.join(" "),
+      duration: 5000,
+      style: { background: "red" },
+    }).showToast();
+  };
+
   const addSesion = async () => {
+    if (!$idPacienteSeleccionado) {
+      showSessionValidationErrors(["Selecciona un paciente antes de agregar."]);
+      return;
+    }
+
+    const sessionData = sessionFormData();
+    const errors = validateSession(sessionData);
+    if (errors.length > 0) {
+      showSessionValidationErrors(errors);
+      return;
+    }
+
     console.log("Add sesion", selectedSession);
     //hay que hacer que los datos del formulario carguen una nueva sesion en firestore sesiones
 
+    addingSession = true;
     try {
       const docRef = await addDoc(collection(db, "sesiones"), {
-        valorPago: valorPago,
-        valorSesion: valorSesion,
-        diaSesion: diaSesion,
-        fechaPago: fechaPago,
-        // pacienteID: selectedSession.pacienteID,
+        ...sessionData,
+        valorPago: Number(sessionData.valorPago),
+        valorSesion: Number(sessionData.valorSesion),
         pacienteID: $idPacienteSeleccionado,
       });
       console.log("sesion agregada");
@@ -143,17 +214,34 @@ Funciones del formulario:
       selectedSessionId = docRef.id;
     } catch (error) {
       console.error(error);
+      showSessionValidationErrors(["No se pudo agregar la sesión."]);
+    } finally {
+      addingSession = false;
     }
   };
 
   const updateSesion = async (selectedSession) => {
+    if (
+      !selectedSession?.id ||
+      selectedSession.pacienteID !== $idPacienteSeleccionado
+    ) {
+      showSessionValidationErrors(["Selecciona una sesión del paciente actual."]);
+      return;
+    }
+
+    const sessionData = sessionFormData();
+    const errors = validateSession(sessionData);
+    if (errors.length > 0) {
+      showSessionValidationErrors(errors);
+      return;
+    }
+
     console.log("Update sesion", selectedSession);
     try {
       await updateDoc(doc(db, "sesiones", selectedSession.id), {
-        valorPago: valorPago,
-        valorSesion: valorSesion,
-        fechaPago: fechaPago,
-        diaSesion: diaSesion,
+        ...sessionData,
+        valorPago: Number(sessionData.valorPago),
+        valorSesion: Number(sessionData.valorSesion),
       });
       Toastify({
         text: `sesion actualizada`,
@@ -162,14 +250,23 @@ Funciones del formulario:
         },
       }).showToast();
     } catch (error) {
-      console.log(error);
+      console.error(error);
+      showSessionValidationErrors(["No se pudo actualizar la sesión."]);
     }
   };
 
   const deleteSesion = async (selectedSession) => {
+    if (
+      !selectedSession?.id ||
+      selectedSession.pacienteID !== $idPacienteSeleccionado
+    ) {
+      showSessionValidationErrors(["Selecciona una sesión del paciente actual."]);
+      return;
+    }
     console.log("Delete sesion", selectedSession);
     try {
       await deleteDoc(doc(db, "sesiones", selectedSession.id));
+      selectedSessionId = undefined;
       Toastify({
         text: "Sesion eliminada",
         style: {
@@ -178,6 +275,7 @@ Funciones del formulario:
       }).showToast();
     } catch (error) {
       console.error(error);
+      showSessionValidationErrors(["No se pudo eliminar la sesión."]);
     }
   };
 
@@ -221,10 +319,10 @@ Las variables de los inputs del formulario de sesiones:
 -fechaPago
 -pacienteId
 */
-  let valorPago = 5000;
-  let valorSesion = 5000;
-  let diaSesion = new Date().toISOString().slice(0, 10); //new Date().toLocaleDateString();
-  let fechaPago = new Date().toISOString().slice(0, 10);
+  let valorPago = 60000;
+  let valorSesion = 60000;
+  let diaSesion = fechaInputLocal();
+  let fechaPago = fechaInputLocal();
 
   ///////////////////////////////////////////////////////////////
   //para hacer consultas que obtienen totales por mes actual:  //
@@ -240,31 +338,31 @@ Las variables de los inputs del formulario de sesiones:
   let fechaInicioMes = `${anioActualFormateado}-${mesActualFormateado}-01`;
   let fechaFinMes = `${anioActualFormateado}-${mesActualFormateado}-31`;
 
-  let funcSumaValorPagoPorPaciente = (pacienteID) => {
-    // obtiene la suma de los pagos de los valores por el paciente seleccionado
-    // que está en el store.js, y filtrando tambien por mes actual
-    //console.log("sesiones[0][diaSesion].slice(5,7)",sesiones[0][diaSesion].slice(5, 7), "mesActual",mesActual.toString().padStart(2, "0"));
-    const sesionesFiltradas = sesiones.filter(
-      (sesion) =>
-        sesion.pacienteID === pacienteID &&
-        sesion.diaSesion.slice(5, 7) ===
-          mesSeleccionado.toString().padStart(2, "0")
-    );
-    return sesionesFiltradas.reduce((sum, pago) => sum + pago.valorSesion, 0);
-  };
-
   //esta funcion hace el listado de las sesiones por mes en un div al final de la pagina
   //falta darle estilos
   const listarItemsPorMes = async (mes) => {
-    mesSeleccionado = mes;
-    const arrayListadoItemsPorMes = await obtenerRegistrosMesActual(
-      mesSeleccionado
-    );
-    arrayParaLaVista = arrayListadoItemsPorMes[1];
-    arrayParaLaVista.push({apellido: "ultimo", diaSesion: "ultimo", nombre: "ultimo", plan: "ultimo", valorPago: 0, valorSesion: 0})
-    console.log(Array.isArray(arrayListadoItemsPorMes[1]));
-    console.log(arrayListadoItemsPorMes[1]);
-    vistaCalculos = true;
+    const requestId = ++listadoRequestId;
+    mesSeleccionado = Number(mes) || mesActual;
+    arrayParaLaVista = [];
+    vistaCalculos = false;
+
+    try {
+      const arrayListadoItemsPorMes = await obtenerRegistrosMesActual(
+        mesSeleccionado
+      );
+      if (requestId !== listadoRequestId) return;
+
+      arrayParaLaVista = arrayListadoItemsPorMes[1];
+      vistaCalculos = true;
+    } catch (error) {
+      if (requestId !== listadoRequestId) return;
+
+      console.error("Error al obtener los registros del mes:", error);
+      Toastify({
+        text: "No se pudieron cargar los registros del mes.",
+        style: { background: "red" },
+      }).showToast();
+    }
   };
 
   const obtenerRegistrosMesActual = async (mesSeleccionado) => {
@@ -281,96 +379,80 @@ Las variables de los inputs del formulario de sesiones:
       const sesionesPorMesActual = await querySnapshotConsultaMesActual(
         mesSeleccionado
       );
-      // Calcula la suma de los pagos
-      totalPagos = 0;
-      totalAdeudado = 0;
+      let totalPagos = 0;
+      let totalAdeudado = 0;
       let arrayListadoItemsPorMes = [];
-      sesionesPorMesActual.forEach((sesionMesActual) => {
-        //  por cada sesion de la consulta de sesiones del mes actual:
-        //  console.log(pacientes);
-        let pacienteActualID = sesionMesActual.pacienteID; //  primero obtiene el ID del paciente de la sesion en la que está iterando
+      for (const sesionMesActual of sesionesPorMesActual) {
+        const pacienteActualID = sesionMesActual.pacienteID;
         const pacienteActual = pacientes.find(
-          //  para poder obtener el objeto paciente corespondiente
-          (paciente) => paciente.id == pacienteActualID
+          (paciente) => paciente.id === pacienteActualID
         );
-        //console.log(`pacienteActual ${pacienteActual.apellido}, ${pacienteActual.nombre} - plan ${pacienteActual.plan.plan?pacienteActual.plan.plan:"particular"}`);
-        var pagoSesion = sesionMesActual.valorPago; // toma el valor del pago de la sesion que está iterando
-        if (pagoSesion == null) {
-          // lo pasa a valor cero si es null
-          pagoSesion = 0;
+        if (!pacienteActual) {
+          console.warn(
+            `Se omite la sesión ${sesionMesActual.id ?? "(sin id)"}: no existe el paciente ${pacienteActualID}.`
+          );
+          continue;
         }
-        if (typeof pagoSesion === "number") {
-          if (pacienteActual.plan == "particular") {
-            //si el paciente es particular
-            totalPagos += pagoSesion; //usa ese valor para sumar al total que está calculando
-            if (pagoSesion < valorSesion) {
-              totalAdeudado += valorSesion - pagoSesion; //calcula deuda si corresponde
-            }
-            var objetoParaPushearAlListado = {
-              diaSesion: sesionMesActual.diaSesion,
-              apellido: pacienteActual.apellido,
-              nombre: pacienteActual.nombre,
-              plan: pacienteActual.plan.plan
-                ? pacienteActual.plan.plan
-                : "particular",
-              valorPago: pagoSesion,
-              valorSesion: sesionMesActual.valorSesion,
-            };
-            //console.log(objetoParaPushearAlListado);
-            arrayListadoItemsPorMes.push(objetoParaPushearAlListado);
-          } else {
-            // si no es particular, hace la lógica del cálculo
-            const planActual = pacienteActual.plan; // primero, obtiene el plan del placiente por el que itera
 
-            var objetoParaPushearAlListado = {
-              diaSesion: sesionMesActual.diaSesion,
-              apellido: pacienteActual.apellido,
-              nombre: pacienteActual.nombre,
-              plan: pacienteActual.plan.plan
-                ? pacienteActual.plan.plan
-                : "particular",
-              valorPago: pagoSesion,
-              valorSesion: sesionMesActual.valorSesion,
-            };
+        const pagoSesion = Number(sesionMesActual.valorPago ?? 0);
+        const valorSesionActual = Number(sesionMesActual.valorSesion ?? 0);
+        if (!Number.isFinite(pagoSesion) || !Number.isFinite(valorSesionActual)) {
+          console.warn(
+            `Se omite la sesión ${sesionMesActual.id ?? "(sin id)"}: tiene importes inválidos.`
+          );
+          continue;
+        }
 
-            //console.log(objetoParaPushearAlListado);
-            arrayListadoItemsPorMes.push(objetoParaPushearAlListado);
-
-            if (pagoSesion < planActual.valorCoseguro) {
-              // si el pago es menor al coseguro, calcula la deuda
-              totalAdeudado += planActual.valorCoseguro - pagoSesion;
-              //console.log(`totalAdeudado: ${totalAdeudado}`);
-            }
-            totalPagos += planActual.valorOs + pagoSesion; // suma el valor del pago mas el valor que paga la Os
-            // console.log(
-            //   `paciente ${pacienteActual.apellido}, fechaSesion: ${
-            //     sesionMesActual.diaSesion
-            //   }, valor Os + Coseguro$${
-            //     planActual.valorOs + planActual.valorCoseguro
-            //   }, total acumulado ${totalPagos}`
-            // );
+        if (pacienteActual.plan === "particular") {
+          totalPagos += pagoSesion;
+          totalAdeudado += Math.max(valorSesionActual - pagoSesion, 0);
+        } else {
+          const planActual = pacienteActual.plan;
+          const valorCoseguro = Number(planActual?.valorCoseguro);
+          const valorOs = Number(planActual?.valorOs);
+          if (
+            !planActual ||
+            typeof planActual !== "object" ||
+            typeof planActual.plan !== "string" ||
+            !Number.isFinite(valorCoseguro) ||
+            !Number.isFinite(valorOs)
+          ) {
+            console.warn(
+              `Se omite la sesión ${sesionMesActual.id ?? "(sin id)"}: el plan del paciente ${pacienteActualID} no tiene valores válidos.`
+            );
+            continue;
           }
-        }
-      });
 
-      // console.log("Total pagos mes actual: ", totalPagos);
-      // console.log("Total adeudado mes actual: ", totalAdeudado);
-      varSumaValorPagoPorPaciente = funcSumaValorPagoPorPaciente(
-        $idPacienteSeleccionado
-      );
+          totalPagos += valorOs + pagoSesion;
+          totalAdeudado += Math.max(valorCoseguro - pagoSesion, 0);
+        }
+
+        arrayListadoItemsPorMes.push({
+          diaSesion: sesionMesActual.diaSesion,
+          apellido: pacienteActual.apellido,
+          nombre: pacienteActual.nombre,
+          plan:
+            pacienteActual.plan === "particular"
+              ? "particular"
+              : pacienteActual.plan.plan,
+          valorPago: pagoSesion,
+          valorSesion: valorSesionActual,
+        });
+      }
 
       // Retorna las sesiones obtenidas y el total de los pagos
       return [totalPagos, arrayListadoItemsPorMes];
     } catch (error) {
       console.error("Error al obtener las sesiones y los pagos:", error);
-      return [];
+      throw error;
     }
   };
 
-  $: obtenerRegistrosMesActual();
-
-  $: varSumaValorPagoPorPaciente = funcSumaValorPagoPorPaciente(
-    $idPacienteSeleccionado
+  $: varSumaValorPagoPorPaciente = sumPatientPaymentsForMonth(
+    sesiones,
+    $idPacienteSeleccionado,
+    mesSeleccionado,
+    anioActual
   );
 
   /////////////////////////////////////////////////////////////////////////
@@ -447,6 +529,7 @@ Las variables de los inputs del formulario de sesiones:
       <div class="selectorSesiones">
         <SelectorSesiones
           on:cambioSelectorSesion={handle_onChange_select_sesiones}
+          bind:selectedSessionId
           {mesSeleccionado}
           {sesiones}
         />
@@ -463,6 +546,29 @@ Las variables de los inputs del formulario de sesiones:
       </div>
     {/if}
 
+    {#if $idPacienteSeleccionado}
+      <div class="resumen-deuda" aria-live="polite">
+        <h5>Deuda acumulada</h5>
+        {#if pacienteSeleccionadoActual?.plan === "particular"}
+          {#if resumenDeuda.invalidSessionCount > 0}
+            <p role="alert">
+              No se puede calcular: hay sesiones con importes inválidos.
+            </p>
+          {:else}
+            <p>Total de sesiones: ${resumenDeuda.totalSessionValue}</p>
+            <p>Total de pagos: ${resumenDeuda.totalPayments}</p>
+            {#if resumenDeuda.debt > 0}
+              <p>Deuda pendiente: ${resumenDeuda.debt}</p>
+            {:else}
+              <p>Sin deuda.</p>
+            {/if}
+          {/if}
+        {:else}
+          <p>El cálculo de deuda está disponible solo para particulares.</p>
+        {/if}
+      </div>
+    {/if}
+
     <div id="contenedor-form-sesiones">
       <form on:submit|preventDefault>
         <div id="form-Sesiones">
@@ -471,7 +577,7 @@ Las variables de los inputs del formulario de sesiones:
               name="valorPago"
               id="valorPago"
               type="number"
-              step="100"
+              step="1000"
               min="0"
               bind:value={valorPago}
               placeholder="Valor pago"
@@ -480,7 +586,7 @@ Las variables de los inputs del formulario de sesiones:
               name="valorSesion"
               id="valorSesion"
               type="number"
-              step="100"
+              step="1000"
               min="0"
               bind:value={valorSesion}
               placeholder="Valor sesión"
@@ -503,13 +609,19 @@ Las variables de los inputs del formulario de sesiones:
             />
           </div>
           <div id="botonesFormSesiones" class="buttons">
-            <button on:click={() => updateSesion(selectedSession)}
+            <button
+              on:click={() => updateSesion(selectedSession)}
+              disabled={!selectedSession}
               >update</button
             >
-            <button on:click={() => deleteSesion(selectedSession)}
+            <button
+              on:click={() => deleteSesion(selectedSession)}
+              disabled={!selectedSession}
               >delete</button
             >
-            <button on:click={addSesion}>Agregar sesión</button>
+            <button on:click={addSesion} disabled={!$idPacienteSeleccionado}
+              >Agregar sesión</button
+            >
           </div>
           <!-- <select
                 on:change={async (e) => listarItemsPorMes(e.target.value)}
@@ -616,6 +728,14 @@ Las variables de los inputs del formulario de sesiones:
     background-color: rgb(58, 49, 49);
     color: rgb(193, 176, 150);
   }  
+
+  .resumen-deuda {
+    padding: 8px;
+    margin: 4px 0;
+    color: blanchedalmond;
+    background-color: rgb(28, 27, 27);
+    text-align: left;
+  }
 
   #contenedor-form-sesiones {
     display: grid;

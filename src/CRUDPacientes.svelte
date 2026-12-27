@@ -1,18 +1,16 @@
 <script>
   import SelectPlan from "./assets/SelectPlan.svelte";
-  import { onMount, onDestroy } from "svelte";
   import { db } from "./configFirebase/firebasePacientes";
   import {
     onSnapshot,
     collection,
     addDoc,
     doc,
-    deleteDoc,
     updateDoc,
     getDocs,
     query,
     where,
-    orderBy,
+    writeBatch,
   } from "firebase/firestore";
   import Toastify from "toastify-js";
   import Swal from "sweetalert2";
@@ -23,51 +21,23 @@
     idPacienteSeleccionado,
     nombreSeleccionado,
   } from "./store";
-  import {
-    agregarClavesFaltantes,
-    actualizaPaciente,
-  } from "./modulos/moduloPacientes";
   import SelectorPacientes from "./assets/SelectorPacientes.svelte";
+  import { getPatientById, removePatientById } from "./modulos/moduloSeleccion";
+  import { validatePatient } from "./modulos/moduloValidacion";
 
   export let pacientes = []; //array que viene del unsub de Padre.svelte que trae toda la db pacientes
   export let sesiones;
   export let planes;
   export let planSeleccionado;
-  let arrayDeNombresDeClaves = [
-    // usado para hacer que todos los campos de la base de datos y el array pacientes tengan todas las claves
-    "nombre",
-    "apellido",
-    "nroSocio",
-    "plan",
-    "createdAt",
-  ];
-
   export let optionsPlan;
 
   let indicePlan; //prop a pasar a SelectPlan para actualizar la vista al cambiar de paciente en el SelectorPacientes
 
   let planSelect = "particular";
 
-  let i = 0; // se inicializa como cero para que haya un paciente seleccionado
-  // que se pasa a CRUDSesiones a traves de i=0,
-  // que genera un selected=pacientesFiltrada[i],
-  // que pasa al store por $pacienteSeleccionado = selected,
-  // y de ahí es leído por CRUDSesiones para mostrar las sesiones del pacienteSeleccionado
+  let selectedPatientId;
 
-  let SelectPlanVisible; //prop o estado de SelectPlan. Se va a usar para controlar el cambio de paciente sicnronizado con la vista del SelectPlan
-
-  //let unsubPacientes;
-
-  // en el onMount, hace la suscripcion de pacientes y trae las opciones de planes
-  //si despues paso el select de planes a otro componente, se saca de onMount esa parte
-  onMount(() => {
-    // lo que sigue se hizo para normalizar los docs de la db y los registros de pacientes del array. Puede que ya no sea necesario.
-    agregarClavesFaltantes(pacientes, arrayDeNombresDeClaves); // si hay claves faltantes en el array de pacientes, las agrega.
-    pacientes.forEach((paciente) => {
-      actualizaPaciente(paciente); // agrega las claves que faltan a la base de datos firestore
-    });
-    console.log($apellidoSeleccionado); //da empty string
-  }); // fin de onMount
+  let SelectPlanVisible = false; //prop o estado de SelectPlan. Se va a usar para controlar el cambio de paciente sicnronizado con la vista del SelectPlan
 
   let prefix = "";
   let nombre = "";
@@ -75,74 +45,101 @@
   let nroSocio = "";
 
   let pacientesFiltrada = [];
-  let textoLabelPlan = "plan";
+  let textoLabelPlan = "particular";
 
   $: {
-    pacientesFiltrada = prefix // bloque reactivo que de acuerdo a si hay prefix,
-      ? pacientes.filter((person) => {
-          // filtra por apellido el array de pacientes y lo asigna al array pacientesFiltrada
-          const name = `${person.apellido}, ${person.nombre}`;
-          return name.toLowerCase().startsWith(prefix.toLowerCase());
-        })
-      : pacientes.map((persona) => {
-          // o mapea todo el array de pacientes para asignarlo al array pacientesFiltrada
-          return {
-            nombre: persona.nombre,
-            apellido: persona.apellido,
-            plan: persona.plan,
-            nroSocio: persona.nroSocio,
-            id: persona.id,
-          };
-        });
+    pacientesFiltrada = pacientes.filter((person) => {
+      const name = `${person.apellido ?? ""}, ${person.nombre ?? ""}`;
+      return name.toLowerCase().startsWith(prefix.toLowerCase());
+    });
   }
 
-  $: selected = pacientesFiltrada[i];
+  $: if (
+    pacientesFiltrada.length > 0 &&
+    !getPatientById(pacientesFiltrada, selectedPatientId)
+  ) {
+    selectedPatientId = pacientesFiltrada[0].id;
+  }
+  $: if (pacientesFiltrada.length === 0) selectedPatientId = undefined;
+
+  $: selected = getPatientById(pacientesFiltrada, selectedPatientId);
 
   //el siguiente bloque reactivo if, aporta al store los valores necesarios
   //del paciente seleccionado en el Select de este componente:
   //el objeto pacienteSeleccionado, el apellido, la id
-  $: if (selected) {
-    $pacienteSeleccionado = selected;
-    $apellidoSeleccionado = selected.apellido;
-    $nombreSeleccionado = selected.nombre;
-    $idPacienteSeleccionado = selected.id;
+  $: {
+    if (selected) {
+      $pacienteSeleccionado = selected;
+      $apellidoSeleccionado = selected.apellido ?? "";
+      $nombreSeleccionado = selected.nombre ?? "";
+      $idPacienteSeleccionado = selected.id;
+    } else {
+      $pacienteSeleccionado = undefined;
+      $apellidoSeleccionado = "";
+      $nombreSeleccionado = "";
+      $idPacienteSeleccionado = "";
+    }
   }
-
-  $pacienteSeleccionado = selected; //chequeando a ver si está de mas esta linea
 
   $: reset_inputs(selected); // esta funcion hace que los campos del formulario se sincronicen con la seleccion del select pacientes
 
   const reset_inputs = (person) => {
-    nombre = person ? person.nombre : "";
-    apellido = person ? person.apellido : "";
-    nroSocio = person ? person.nroSocio : "";
-    planSeleccionado = person ? person.plan : {};
+    nombre = person?.nombre ?? "";
+    apellido = person?.apellido ?? "";
+    nroSocio = person?.nroSocio ?? "";
+    planSeleccionado = person?.plan ?? "particular";
+    const esParticular = !person || person.plan === "particular";
+    SelectPlanVisible = !esParticular;
+    textoLabelPlan = esParticular ? "particular" : "plan";
+  };
+
+  const patientFormData = () => ({
+    nombre: String(nombre ?? "").trim(),
+    apellido: String(apellido ?? "").trim(),
+    nroSocio: String(nroSocio ?? "").trim(),
+    plan: planSeleccionado,
+  });
+
+  const showValidationErrors = (errors) => {
+    Toastify({
+      text: errors.join(" "),
+      duration: 5000,
+      style: { background: "red" },
+    }).showToast();
   };
 
   const agregarPaciente = async () => {
-    //hay que hacer una validacion: por lo menos que no se repita nro de socio
-    //o que no hayan registros duplicados de pacientes
+    const patientData = patientFormData();
+    const errors = validatePatient(patientData, pacientes);
+    if (errors.length > 0) {
+      showValidationErrors(errors);
+      return undefined;
+    }
+
     try {
-      await addDoc(collection(db, "Pacientes"), {
-        nombre,
-        apellido,
-        nroSocio,
+      const created = await addDoc(collection(db, "Pacientes"), {
+        ...patientData,
         createdAt: new Date().toLocaleDateString(),
-        plan: planSeleccionado,
       });
       Toastify({
         text: "Nuevo paciente agregado",
       }).showToast();
+      return created.id;
     } catch (error) {
       console.error(error);
+      Toastify({
+        text: "No se pudo agregar el paciente.",
+        style: { background: "red" },
+      }).showToast();
+      return undefined;
     }
   };
 
-  const create = () => {
-    pacientes = pacientes.concat({ nombre, apellido });
-    i = pacientes.length - 1;
-    agregarPaciente();
-    nombre = apellido = planSeleccionado = nroSocio = "";
+  const create = async () => {
+    const patientId = await agregarPaciente();
+    if (patientId) {
+      selectedPatientId = patientId;
+    }
   };
 
   const actualizarPaciente = async (selected) => {
@@ -154,8 +151,14 @@
           background: "linear-gradient(to right, #00b09b, #96c93d)",
         },
       }).showToast();
+      return true;
     } catch (error) {
       console.error(error);
+      Toastify({
+        text: "No se pudo actualizar el paciente.",
+        style: { background: "red" },
+      }).showToast();
+      return false;
     }
   };
 
@@ -164,92 +167,107 @@
    Despues llama a la funcion actualizarPaciente con el argumento del array selected
    para que copie esos datos en la base de datos de firestore
   */
-  const update = () => {
-    selected.nombre = nombre;
-    selected.apellido = apellido;
-    planSeleccionado = selected.plan;
-    selected.nroSocio = nroSocio;
-    selected = selected;
-    pacientes = pacientes;
-    actualizarPaciente(selected);
-  };
+  const update = async () => {
+    if (!selected?.id) return;
 
-  const borrarConfirmado = async (selected) => {
-    /* hay que borrar los registros de la base de datos de sesiones 
-    relacionados al paciente que se está borrando.
-    O en todo caso, agregar un campo "activo" que lo deshabilite de
-    la base de datos.
-    */
-    try {
-      await deleteDoc(doc(db, "Pacientes", selected.id));
-      Toastify({
-        text: "Paciente eliminado",
-        style: {
-          background: "red",
-        },
-      }).showToast();
-    } catch (error) {
-      console.error(error);
+    const updatedPatient = {
+      ...selected,
+      ...patientFormData(),
+    };
+    const errors = validatePatient(updatedPatient, pacientes);
+    if (errors.length > 0) {
+      showValidationErrors(errors);
+      return;
     }
 
-    //borra los registros de la db sesiones que corresponden al paciente borrado
+    if (!(await actualizarPaciente(updatedPatient))) return;
+    pacientes = pacientes.map((patient) =>
+      patient.id === updatedPatient.id ? updatedPatient : patient
+    );
+  };
+
+  const borrarConfirmado = async (patient) => {
     const q = query(
       collection(db, "sesiones"),
-      where("pacienteID", "==", selected.id) //consulta segun selected.id en la coleccion de sesiones
+      where("pacienteID", "==", patient.id)
     );
-    console.log(
-      `desde delete q=pacientes a borrar ${q} - paciente: ${selected.nombre} ${selected.apellido} ${selected.id}`
-    );
-    try {
-      const docs = await getDocs(q);
-      docs.forEach((doc) => {
-        deleteDoc(doc.ref); // borra los registros de la coleccion de sesiones que corresponden a la consulta en firebase
-      });
-    } catch (error) {
-      console.log(error);
+
+    const sessions = await getDocs(q);
+    let offset = 0;
+    while (sessions.docs.length - offset > 499) {
+      const batch = writeBatch(db);
+      sessions.docs
+        .slice(offset, offset + 499)
+        .forEach((sessionDoc) => batch.delete(sessionDoc.ref));
+      await batch.commit();
+      offset += 499;
     }
+
+    const finalBatch = writeBatch(db);
+    sessions.docs
+      .slice(offset)
+      .forEach((sessionDoc) => finalBatch.delete(sessionDoc.ref));
+    finalBatch.delete(doc(db, "Pacientes", patient.id));
+    await finalBatch.commit();
   };
-  const remove = () => {
-    // Remove selected person from the source array (pacientes), not the filtered array
-    const index = pacientes.indexOf(selected);
-    Swal.fire({
+
+  const remove = async () => {
+    if (!selected?.id) return;
+
+    const patientToDelete = selected;
+    const result = await Swal.fire({
       title: "Are you sure?",
-      text: "You won't be able to revert this!",
+      text: "This will also delete the patient's sessions.",
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#3085d6",
       cancelButtonColor: "#d33",
       confirmButtonText: "Yes, delete it!",
-    }).then((result) => {
-      if (result.isConfirmed) {
-        Swal.fire("Deleted!", "Your file has been deleted.", "success");
-        borrarConfirmado(pacientes[i]);
-        pacientes = [
-          ...pacientes.slice(0, index),
-          ...pacientes.slice(index + 1),
-        ];
-
-        nombre = apellido = nroSocio = planSeleccionado = "";
-        i = Math.min(i, pacientesFiltrada.length - 2);
-      }
     });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      await borrarConfirmado(patientToDelete);
+      pacientes = removePatientById(pacientes, patientToDelete.id);
+      selectedPatientId = undefined;
+      Toastify({
+        text: "Paciente y sesiones eliminados",
+        style: { background: "red" },
+      }).showToast();
+    } catch (error) {
+      console.error(error);
+      await Swal.fire(
+        "No se pudo eliminar",
+        "No se pudo completar el borrado. Verifica los datos en Firestore.",
+        "error"
+      );
+    }
   };
-  const previaActualizaPaciente = (planSeleccionado) => {
-    selected.plan = planSeleccionado;
-    selected.nombre = nombre;
-    selected.apellido = apellido;
-    selected.nroSocio = nroSocio;
-    pacientesFiltrada[i].plan = planSeleccionado; // esta linea hace que el select de pacientes se actualice,
-    actualizarPaciente(selected); //esta linea hace la actualizacion en la base de datos con el plan seleccionado.
+  const previaActualizaPaciente = async (planSeleccionado) => {
+    if (!selected?.id) return;
+
+    const updatedPatient = {
+      ...selected,
+      plan: planSeleccionado,
+      ...patientFormData(),
+    };
+    const errors = validatePatient(updatedPatient, pacientes);
+    if (errors.length > 0) {
+      showValidationErrors(errors);
+      return;
+    }
+
+    if (!(await actualizarPaciente(updatedPatient))) return;
+    pacientes = pacientes.map((patient) =>
+      patient.id === updatedPatient.id ? updatedPatient : patient
+    );
   };
-  const cambioPlan = (event) => {
-    //console.log(`event.detail.plan pasado a cambioPlan ${event.detail.plan}`)
-    planSeleccionado = event.detail; //es un objeto plan
-    console.log(planSeleccionado);
-    if (selected.plan.plan != planSeleccionado.plan) {
-      //compara los nombres de los objetos plan (plan.plan)
-      //solo se actualiza si el click implica un cambio de plan.
-      previaActualizaPaciente(planSeleccionado);
+  const cambioPlan = async (event) => {
+    if (!selected) return;
+    planSeleccionado = event.detail;
+    if (selected.plan?.plan !== planSeleccionado.plan) {
+      await previaActualizaPaciente(planSeleccionado);
     }
   };
 
@@ -265,38 +283,39 @@
   };
 
   const handleSelectorPacientes = (event) => {
-    //funcion que trae del evento personalizado del componente SelectorPacientes
-    i = event.detail[0]; //el valor de i, que es el indice de la lista de pacientes filtrada que se
-    const planSelect = event.detail[1]; //actualiza al seleccionar un paciente en el select del componente
-    $idPacienteSeleccionado = event.detail[2]; //actualiza el id de paciente seleccionado en el store
+    const planSelect = event.detail[1];
+    selectedPatientId = event.detail[2];
     const planSelectNombrePlan =
-      typeof planSelect == "string" ? "particular" : planSelect.plan; //planSelect es un objeto
-    console.log(`i ${i}, planSelect ${planSelectNombrePlan}`);
+      typeof planSelect === "string" ? "particular" : planSelect.plan;
 
     planSeleccionado =
-      planSelectNombrePlan == "particular"
-        ? "particular" //planSeleccionado="particular"
-        : pacientesFiltrada[i].plan; //da a planSeleccionado el objeto plan del paciente que se eligio en el SelectorPacientes
+      planSelectNombrePlan === "particular"
+        ? "particular"
+        : getPatientById(pacientesFiltrada, selectedPatientId)?.plan;
     if (planSeleccionado != "particular") {
       indicePlan = planes.findIndex(
         (plan) => plan["plan"] === planSelectNombrePlan
       );
-      console.log(`indicePlan ${indicePlan}, ${typeof indicePlan}`);
     }
-    const esParticular = planSelectNombrePlan == "particular" ? true : false;
+    const esParticular = planSelectNombrePlan === "particular";
 
     modificaLabelPlan(esParticular);
   };
 
-  const clickCheckPlan = (event) => {
+  const clickCheckPlan = async (event) => {
     // funcion que trae el evento del checkbox del componente
     const noEsParticular = event.detail.valor.SelectPlanVisible; // SelectPlan para controlar en este componente lo que
     if (!noEsParticular) {
       planSeleccionado = "particular";
     } else if (noEsParticular && planSeleccionado == "particular") {
-      planSeleccionado = "210";
+      if (planes.length === 0) {
+        showValidationErrors(["No hay planes disponibles para seleccionar."]);
+        modificaLabelPlan(false);
+        return;
+      }
+      planSeleccionado = planes[0] ?? "particular";
     }
-    previaActualizaPaciente(planSeleccionado);
+    await previaActualizaPaciente(planSeleccionado);
     modificaLabelPlan(!noEsParticular);
   };
 
@@ -323,15 +342,20 @@
     <div class="buttons">
       <button
         on:click={create}
-        disabled={!nombre || !apellido || !planSeleccionado || !nroSocio}
+        disabled={!String(nombre ?? "").trim() ||
+          !String(apellido ?? "").trim() ||
+          !planSeleccionado ||
+          (planSeleccionado !== "particular" &&
+            !String(nroSocio ?? "").trim())}
         >create</button
       >
       <button
         on:click={update}
-        disabled={!nombre ||
-          !apellido ||
+        disabled={!String(nombre ?? "").trim() ||
+          !String(apellido ?? "").trim() ||
           !planSeleccionado ||
-          !nroSocio ||
+        (planSeleccionado !== "particular" &&
+          !String(nroSocio ?? "").trim()) ||
           !selected}>update</button
       >
       <button on:click={remove} disabled={!selected}>delete</button>
@@ -352,6 +376,7 @@
     <!--  el SelectorPacientes trae un evento personalizado que actualiza el indice de la listaFiltrada de pacientes-->
     <SelectorPacientes
       on:cambioSelectPaciente={handleSelectorPacientes}
+      bind:selectedPatientId
       {pacientesFiltrada}
       {planSelect}
     />
@@ -380,8 +405,12 @@
         name="nroSocio"
         bind:value={nroSocio}
         placeholder="nro de Socio"
+        disabled={planSeleccionado === "particular"}
       />
-      <button on:click={copyToClipboard}>✎</button>
+      <button
+        on:click={copyToClipboard}
+        disabled={planSeleccionado === "particular"}>✎</button
+      >
     </div>
     <label id="labelPlan" for="plan">{textoLabelPlan}</label>
     <SelectPlan

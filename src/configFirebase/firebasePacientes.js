@@ -1,5 +1,5 @@
   import { initializeApp } from 'firebase/app';
-  import { getFirestore } from "firebase/firestore";
+  import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
   import { getStorage } from 'firebase/storage';
   
   const firebaseConfig = {
@@ -13,6 +13,24 @@
   // Initialize Firebase  
   const app = initializeApp(firebaseConfig);
   const storage = getStorage(app);
-  export const db = getFirestore(app)  
+  export const db = getFirestore(app);
+
+  if (
+    import.meta.env.DEV &&
+    import.meta.env.VITE_USE_FIREBASE_EMULATOR === "true"
+  ) {
+    const emulatorPort = Number(
+      import.meta.env.VITE_FIRESTORE_EMULATOR_PORT ?? 8080
+    );
+    if (!Number.isInteger(emulatorPort) || emulatorPort < 1 || emulatorPort > 65535) {
+      throw new Error("VITE_FIRESTORE_EMULATOR_PORT must be a valid TCP port.");
+    }
+
+    connectFirestoreEmulator(
+      db,
+      import.meta.env.VITE_FIRESTORE_EMULATOR_HOST ?? "127.0.0.1",
+      emulatorPort
+    );
+  }
 
 

@@ -34,9 +34,13 @@ export const querySnapshotConsultaMesActual = async (mesSeleccionado) => {
         where("diaSesion", "<=", finMesActual)
       )
     );
-    return querySnapshot.docs.map((sesionMesActual) => sesionMesActual.data());
+    return querySnapshot.docs.map((sesion) => ({
+      ...sesion.data(),
+      id: sesion.id,
+    }));
   } catch (error) {
-    console.error(error)
+    console.error(error);
+    throw error;
   }  
 };
 
@@ -49,8 +53,8 @@ export let querySnapshotPacientes = async () => {
   try {
     querySnapshot = await getDocs(pacientesRef);
     arrayPacientes = querySnapshot.docs.map((paciente) => ({
-      id: paciente.id,
       ...paciente.data(),
+      id: paciente.id,
     }));
     console.log(arrayPacientes);
   } catch (error) {
