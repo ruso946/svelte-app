@@ -577,7 +577,7 @@ Las variables de los inputs del formulario de sesiones:
               name="valorPago"
               id="valorPago"
               type="number"
-              step="100"
+              step="1000"
               min="0"
               bind:value={valorPago}
               placeholder="Valor pago"
@@ -586,7 +586,7 @@ Las variables de los inputs del formulario de sesiones:
               name="valorSesion"
               id="valorSesion"
               type="number"
-              step="100"
+              step="1000"
               min="0"
               bind:value={valorSesion}
               placeholder="Valor sesión"
