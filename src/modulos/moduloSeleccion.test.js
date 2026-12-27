@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  getLatestSessionValueForPatient,
   getPatientById,
   getSessionsForPatientAndMonth,
   removePatientById,
@@ -40,5 +41,47 @@ describe("patient and session selection", () => {
       ["s1"]
     );
     assert.deepEqual(getSessionsForPatientAndMonth(sessions, "", 4), []);
+  });
+
+  it("uses the value from the chronologically latest valid session for that patient", () => {
+    const sessions = [
+      {
+        id: "latest-for-other-patient",
+        pacienteID: "p2",
+        diaSesion: "2026-12-20",
+        valorSesion: 9000,
+      },
+      {
+        id: "latest-for-p1",
+        pacienteID: "p1",
+        diaSesion: "2026-08-03",
+        valorSesion: "6500",
+      },
+      {
+        id: "older-for-p1",
+        pacienteID: "p1",
+        diaSesion: "2026-04-02",
+        valorSesion: 4000,
+      },
+      {
+        id: "invalid-date-for-p1",
+        pacienteID: "p1",
+        diaSesion: "2026-13-40",
+        valorSesion: 10000,
+      },
+    ];
+
+    assert.equal(getLatestSessionValueForPatient(sessions, "p1"), 6500);
+  });
+
+  it("uses the existing default when the patient has no usable session value", () => {
+    assert.equal(getLatestSessionValueForPatient([], "p1"), 60000);
+    assert.equal(
+      getLatestSessionValueForPatient(
+        [{ pacienteID: "p1", diaSesion: "2026-04-02", valorSesion: -1 }],
+        "p1"
+      ),
+      60000
+    );
   });
 });

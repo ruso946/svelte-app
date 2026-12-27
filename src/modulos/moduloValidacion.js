@@ -1,4 +1,4 @@
-const isValidDateInput = (value) => {
+export const isValidDateInput = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
   }
@@ -20,7 +20,10 @@ export const validatePatient = (patient, existingPatients = []) => {
   if (!String(patient.apellido ?? "").trim()) {
     errors.push("El apellido es obligatorio.");
   }
-  if (!String(patient.nroSocio ?? "").trim()) {
+  if (
+    patient.plan !== "particular" &&
+    !String(patient.nroSocio ?? "").trim()
+  ) {
     errors.push("El número de socio es obligatorio.");
   }
 
@@ -38,6 +41,7 @@ export const validatePatient = (patient, existingPatients = []) => {
     .trim()
     .toLowerCase();
   if (
+    patient.plan !== "particular" &&
     memberNumber &&
     existingPatients.some(
       (existingPatient) =>

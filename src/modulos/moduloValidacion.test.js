@@ -57,6 +57,26 @@ describe("form validation", () => {
     );
   });
 
+  it("allows a particular patient without a member number but requires one for plans", () => {
+    assert.deepEqual(
+      validatePatient({
+        nombre: "Ana",
+        apellido: "Pérez",
+        nroSocio: "",
+        plan: "particular",
+      }),
+      []
+    );
+    assert.ok(
+      validatePatient({
+        nombre: "Ana",
+        apellido: "Pérez",
+        nroSocio: "",
+        plan: { plan: "Plan A" },
+      }).some((error) => error.includes("número de socio"))
+    );
+  });
+
   it("rejects impossible dates, negative amounts, and missing payment dates", () => {
     assert.equal(
       validateSession({

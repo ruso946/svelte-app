@@ -34,8 +34,14 @@
   } from "./store";
   import VisualizarRegistros from "./assets/VisualizarRegistros.svelte";
   import SelectorSesiones from "./assets/SelectorSesiones.svelte";
-  import { getSessionsForPatientAndMonth } from "./modulos/moduloSeleccion";
-  import { sumPatientPaymentsForMonth } from "./modulos/moduloCalculosSesiones";
+  import {
+    getLatestSessionValueForPatient,
+    getSessionsForPatientAndMonth,
+  } from "./modulos/moduloSeleccion";
+  import {
+    calculatePatientDebt,
+    sumPatientPaymentsForMonth,
+  } from "./modulos/moduloCalculosSesiones";
   import { validateSession } from "./modulos/moduloValidacion";
 
   let vistaCalculos = false;
@@ -64,7 +70,10 @@
   let selectedSession;
   let patientIdForSelectedSession;
   let monthForSelectedSession;
+  let addingSession = false;
   let sesionesDelPaciente = [];
+  let pacienteSeleccionadoActual;
+  let resumenDeuda;
 
   $: if (
     patientIdForSelectedSession !== $idPacienteSeleccionado ||
@@ -73,11 +82,32 @@
     patientIdForSelectedSession = $idPacienteSeleccionado;
     monthForSelectedSession = mesSeleccionado;
     selectedSessionId = undefined;
-    valorPago = 5000;
-    valorSesion = 5000;
+    const defaultSessionValue = getLatestSessionValueForPatient(
+      sesiones,
+      $idPacienteSeleccionado
+    );
+    valorPago = defaultSessionValue;
+    valorSesion = defaultSessionValue;
     diaSesion = fechaInputLocal();
     fechaPago = diaSesion;
   }
+
+  $: if (!selectedSessionId && !addingSession) {
+    const defaultSessionValue = getLatestSessionValueForPatient(
+      sesiones,
+      $idPacienteSeleccionado
+    );
+    valorPago = defaultSessionValue;
+    valorSesion = defaultSessionValue;
+  }
+
+  $: pacienteSeleccionadoActual = pacientes.find(
+    (patient) => patient.id === $idPacienteSeleccionado
+  );
+  $: resumenDeuda = calculatePatientDebt(
+    sesiones,
+    $idPacienteSeleccionado
+  );
 
   $: sesionesDelPaciente = getSessionsForPatientAndMonth(
     sesiones,
@@ -169,6 +199,7 @@ Funciones del formulario:
     console.log("Add sesion", selectedSession);
     //hay que hacer que los datos del formulario carguen una nueva sesion en firestore sesiones
 
+    addingSession = true;
     try {
       const docRef = await addDoc(collection(db, "sesiones"), {
         ...sessionData,
@@ -184,6 +215,8 @@ Funciones del formulario:
     } catch (error) {
       console.error(error);
       showSessionValidationErrors(["No se pudo agregar la sesión."]);
+    } finally {
+      addingSession = false;
     }
   };
 
@@ -286,8 +319,8 @@ Las variables de los inputs del formulario de sesiones:
 -fechaPago
 -pacienteId
 */
-  let valorPago = 5000;
-  let valorSesion = 5000;
+  let valorPago = 60000;
+  let valorSesion = 60000;
   let diaSesion = fechaInputLocal();
   let fechaPago = fechaInputLocal();
 
@@ -513,6 +546,29 @@ Las variables de los inputs del formulario de sesiones:
       </div>
     {/if}
 
+    {#if $idPacienteSeleccionado}
+      <div class="resumen-deuda" aria-live="polite">
+        <h5>Deuda acumulada</h5>
+        {#if pacienteSeleccionadoActual?.plan === "particular"}
+          {#if resumenDeuda.invalidSessionCount > 0}
+            <p role="alert">
+              No se puede calcular: hay sesiones con importes inválidos.
+            </p>
+          {:else}
+            <p>Total de sesiones: ${resumenDeuda.totalSessionValue}</p>
+            <p>Total de pagos: ${resumenDeuda.totalPayments}</p>
+            {#if resumenDeuda.debt > 0}
+              <p>Deuda pendiente: ${resumenDeuda.debt}</p>
+            {:else}
+              <p>Sin deuda.</p>
+            {/if}
+          {/if}
+        {:else}
+          <p>El cálculo de deuda está disponible solo para particulares.</p>
+        {/if}
+      </div>
+    {/if}
+
     <div id="contenedor-form-sesiones">
       <form on:submit|preventDefault>
         <div id="form-Sesiones">
@@ -672,6 +728,14 @@ Las variables de los inputs del formulario de sesiones:
     background-color: rgb(58, 49, 49);
     color: rgb(193, 176, 150);
   }  
+
+  .resumen-deuda {
+    padding: 8px;
+    margin: 4px 0;
+    color: blanchedalmond;
+    background-color: rgb(28, 27, 27);
+    text-align: left;
+  }
 
   #contenedor-form-sesiones {
     display: grid;

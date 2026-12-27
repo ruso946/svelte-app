@@ -6,8 +6,8 @@ export const pacienteSeleccionado = writable({
     nombre: "nombreDefault",
     apellido: "apellidoDefault",
     id: "idDefault",
-    plan: "planDefault",
-    nroSocio: 9876543210,
+    plan: "particular",
+    nroSocio: "",
 });
 
 export const apellidoSeleccionado = writable("");

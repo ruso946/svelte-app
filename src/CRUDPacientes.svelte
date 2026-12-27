@@ -37,7 +37,7 @@
 
   let selectedPatientId;
 
-  let SelectPlanVisible; //prop o estado de SelectPlan. Se va a usar para controlar el cambio de paciente sicnronizado con la vista del SelectPlan
+  let SelectPlanVisible = false; //prop o estado de SelectPlan. Se va a usar para controlar el cambio de paciente sicnronizado con la vista del SelectPlan
 
   let prefix = "";
   let nombre = "";
@@ -45,7 +45,7 @@
   let nroSocio = "";
 
   let pacientesFiltrada = [];
-  let textoLabelPlan = "plan";
+  let textoLabelPlan = "particular";
 
   $: {
     pacientesFiltrada = pacientes.filter((person) => {
@@ -88,6 +88,9 @@
     apellido = person?.apellido ?? "";
     nroSocio = person?.nroSocio ?? "";
     planSeleccionado = person?.plan ?? "particular";
+    const esParticular = !person || person.plan === "particular";
+    SelectPlanVisible = !esParticular;
+    textoLabelPlan = esParticular ? "particular" : "plan";
   };
 
   const patientFormData = () => ({
@@ -342,7 +345,8 @@
         disabled={!String(nombre ?? "").trim() ||
           !String(apellido ?? "").trim() ||
           !planSeleccionado ||
-          !String(nroSocio ?? "").trim()}
+          (planSeleccionado !== "particular" &&
+            !String(nroSocio ?? "").trim())}
         >create</button
       >
       <button
@@ -350,7 +354,8 @@
         disabled={!String(nombre ?? "").trim() ||
           !String(apellido ?? "").trim() ||
           !planSeleccionado ||
-          !String(nroSocio ?? "").trim() ||
+        (planSeleccionado !== "particular" &&
+          !String(nroSocio ?? "").trim()) ||
           !selected}>update</button
       >
       <button on:click={remove} disabled={!selected}>delete</button>
@@ -400,8 +405,12 @@
         name="nroSocio"
         bind:value={nroSocio}
         placeholder="nro de Socio"
+        disabled={planSeleccionado === "particular"}
       />
-      <button on:click={copyToClipboard}>✎</button>
+      <button
+        on:click={copyToClipboard}
+        disabled={planSeleccionado === "particular"}>✎</button
+      >
     </div>
     <label id="labelPlan" for="plan">{textoLabelPlan}</label>
     <SelectPlan
