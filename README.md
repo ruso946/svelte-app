@@ -16,6 +16,12 @@ Para eso hay que hacer:
   
 Se recomienda tener esa rama sincronizada con master y main, una vez que se compruebe que los cambios son satisfactorios.
   
+# Autenticación
+
+El acceso usa Firebase Authentication con correo y contraseña. En Firebase Console, habilita el proveedor **Correo electrónico/contraseña** y crea las cuentas autorizadas; no hay registro público desde la aplicación. La configuración de Firebase se carga mediante las variables `VITE_FIREBASE_*` definidas en el entorno.
+
+Las reglas de `firestore.rules` permiten leer y modificar cualquier documento solo a usuarios autenticados. En Firebase Console, abre **Firestore Database > Reglas**, copia el contenido de ese archivo y publícalo; todos los usuarios que crees en Firebase tendrán acceso completo. La autenticación de la interfaz por sí sola no protege Firestore. Ya no se utiliza `VITE_PASSWORD`.
+
 # deploy en github pages en la carpeta docs, en la rama gh-pages-docs
 Se tuvo que hacer así porque no encuentro la manera de hacer que gh-pages me deje seleccionar la carpeta dist para hacer el deploy automatico
 Para eso, tuve que cambiar el archivo vite.config.js y agregar las lineas que indican hacer el build en docs
